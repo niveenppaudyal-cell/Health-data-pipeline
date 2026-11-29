@@ -6,12 +6,20 @@ from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.responses import Response
 from app.deidentify import deidentify
 
+import uuid
+from pathlib import Path
+from cryptography.fernet import InvalidToken
+from app.crypto import encrypt_bytes, decrypt_bytes
+
 load_dotenv()
 SECRET = os.environ["PIPELINE_SECRET"].encode()
 MAX_BYTES = 5 * 1024 * 1024          # 5 MB limit
 REQUIRED_COLUMNS = {"patient_id", "age", "birth_date"}
 
 app = FastAPI(title="Health Data Pipeline")
+
+STORAGE_DIR = Path("storage")
+STORAGE_DIR.mkdir(exist_ok=True)
 
 @app.post("/deidentify")
 async def deidentify_upload(file: UploadFile = File(...)):
@@ -41,8 +49,27 @@ async def deidentify_upload(file: UploadFile = File(...)):
     except (ValueError, TypeError):
         raise HTTPException(status_code=422, detail="Invalid values in age or birth_date")
 
-    return Response(
-        content=clean.to_csv(index=False),
-        media_type="text/csv",
-        headers={"Content-Disposition": 'attachment; filename="deidentified.csv"'},
-    )
+    file_id = str(uuid.uuid4())
+    csv_bytes = clean.to_csv(index=False).encode()
+    (STORAGE_DIR / f"{file_id}.enc").write_bytes(encrypt_bytes(csv_bytes))
+    return {"file_id": file_id}
+
+@app.get("/files/{file_id}")
+def get_file(file_id: str):
+    # Only accept real UUIDs: blocks path traversal like ../../.env
+    try:
+        file_id = str(uuid.UUID(file_id))
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid file id")
+
+    path = STORAGE_DIR / f"{file_id}.enc"
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="File not found")
+
+    try:
+        data = decrypt_bytes(path.read_bytes())
+    except InvalidToken:
+        raise HTTPException(status_code=500, detail="File could not be decrypted")
+
+    return Response(content=data, media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="deidentified.csv"'})
