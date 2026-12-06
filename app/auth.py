@@ -1,3 +1,4 @@
+from app.audit import log_event
 import os
 import sqlite3
 from contextlib import closing
@@ -86,8 +87,9 @@ def get_current_user(token: str = Depends(oauth2_scheme)) -> dict:
 
 
 def require_role(*allowed: str):
-    def checker(user: dict = Depends(get_current_user)) -> dict:
+        def checker(user: dict = Depends(get_current_user)) -> dict:
         if user["role"] not in allowed:
+            log_event(user["username"], "access_denied", None, False)
             raise HTTPException(status_code=403, detail="Not allowed for your role")
         return user
     return checker

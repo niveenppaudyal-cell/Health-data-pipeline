@@ -1,3 +1,5 @@
+from fastapi import Request
+from app.audit import log_event, recent_events
 from fastapi import Depends
 from fastapi.security import OAuth2PasswordRequestForm
 from app.auth import authenticate, create_token, require_role
@@ -22,14 +24,17 @@ REQUIRED_COLUMNS = {"patient_id", "age", "birth_date"}
 app = FastAPI(title="Health Data Pipeline")
 
 @app.post("/login")
-def login(form: OAuth2PasswordRequestForm = Depends()):
+def login(request: Request, form: OAuth2PasswordRequestForm = Depends()):
+    ip = request.client.host if request.client else None
     role = authenticate(form.username, form.password)
     if role is None:
+        log_event(form.username, "login", None, False, ip)
         raise HTTPException(
             status_code=401,
             detail="Incorrect username or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    log_event(form.username, "login", None, True, ip)
     return {"access_token": create_token(form.username, role), "token_type": "bearer"}
 
 STORAGE_DIR = Path("storage")
@@ -37,9 +42,13 @@ STORAGE_DIR.mkdir(exist_ok=True)
 
 @app.post("/deidentify")
 async def deidentify_upload(
+    request: Request,
     file: UploadFile = File(...),
     user: dict = Depends(require_role("admin")),
 ):
+    log_event(user["username"], "upload", file_id, True, request.client.host if request.client else None)
+    return {"file_id": file_id}
+
     # 1. Only accept .csv files
     if not (file.filename or "").lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only .csv files are allowed")
@@ -73,9 +82,11 @@ async def deidentify_upload(
 
 @app.get("/files/{file_id}")
 def get_file(
+    request: Request,
     file_id: str,
     user: dict = Depends(require_role("admin", "researcher")),
 ):
+    log_event(user["username"], "download", file_id, True, request.client.host if request.client else None)
     # Only accept real UUIDs: blocks path traversal like ../../.env
     try:
         file_id = str(uuid.UUID(file_id))
@@ -93,3 +104,12 @@ def get_file(
 
     return Response(content=data, media_type="text/csv",
                     headers={"Content-Disposition": 'attachment; filename="deidentified.csv"'})
+
+@app.get("/audit")
+def view_audit(user: dict = Depends(require_role("admin"))):
+    rows = recent_events(100)
+    return [
+        {"id": r[0], "ts": r[1], "username": r[2], "action": r[3],
+         "target": r[4], "success": bool(r[5]), "ip": r[6]}
+        for r in rows
+    ]

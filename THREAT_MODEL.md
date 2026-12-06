@@ -44,6 +44,7 @@ Only synthetic data is used during development.
 - Uploaded raw data is processed in memory and not stored, but there is no rate
   limiting, so repeated uploads could be used to slow the server.
 - Pseudonymization alone does not guarantee anonymity; see threat 9.
+- The audit log is append-only through the app and SQLite triggers, but someone with direct access to audit.db could replace the whole file or drop the triggers. Real systems ship logs to a separate write-only server.
 
 ## Out of scope (for now)
 Physical security, denial-of-service at network level, attacks on the operating system.
