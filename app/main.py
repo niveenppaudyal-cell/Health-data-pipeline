@@ -1,3 +1,6 @@
+from fastapi import Depends
+from fastapi.security import OAuth2PasswordRequestForm
+from app.auth import authenticate, create_token, require_role
 import io
 import os
 import pandas as pd
@@ -18,11 +21,25 @@ REQUIRED_COLUMNS = {"patient_id", "age", "birth_date"}
 
 app = FastAPI(title="Health Data Pipeline")
 
+@app.post("/login")
+def login(form: OAuth2PasswordRequestForm = Depends()):
+    role = authenticate(form.username, form.password)
+    if role is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Incorrect username or password",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return {"access_token": create_token(form.username, role), "token_type": "bearer"}
+
 STORAGE_DIR = Path("storage")
 STORAGE_DIR.mkdir(exist_ok=True)
 
 @app.post("/deidentify")
-async def deidentify_upload(file: UploadFile = File(...)):
+async def deidentify_upload(
+    file: UploadFile = File(...),
+    user: dict = Depends(require_role("admin")),
+):
     # 1. Only accept .csv files
     if not (file.filename or "").lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only .csv files are allowed")
@@ -55,7 +72,10 @@ async def deidentify_upload(file: UploadFile = File(...)):
     return {"file_id": file_id}
 
 @app.get("/files/{file_id}")
-def get_file(file_id: str):
+def get_file(
+    file_id: str,
+    user: dict = Depends(require_role("admin", "researcher")),
+):
     # Only accept real UUIDs: blocks path traversal like ../../.env
     try:
         file_id = str(uuid.UUID(file_id))
