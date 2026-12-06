@@ -20,12 +20,35 @@ All tests were run against my own local instance with synthetic data only.
 | GET /files/..%2F..%2F.env (path traversal attempt) | 400 or 404, .env never returned | (write what happened) | |
 | Change a few characters in an .enc file, then request it | Decryption error, no data returned | (write what happened) | |
 
-## Automated tests
-- `python -m pytest`: (write how many passed)
+## Authentication and roles (Milestone 4)
+| Test | Expected | Result | Fixed? |
+|---|---|---|---|
+| GET /files/{id} with no token | 401 | (write what happened) | |
+| Login with wrong password | 401, generic message | (write what happened) | |
+| Login with a username that doesn't exist | 401, same message as wrong password | (write what happened) | |
+| Researcher calls POST /deidentify | 403 "Not allowed for your role" | (write what happened) | |
+| Admin uploads a CSV | 200 with a file_id | (write what happened) | |
+| Researcher downloads that file | 200, de-identified CSV | (write what happened) | |
+| Token with a few characters changed | 401 | (write what happened) | |
+| Expired token | 401 | (write what happened) | |
+| Token signed with a different key | 401 | (write what happened) | |
 
-## Issues found and what I learned
-- (Example: "The upload endpoint has no login, so anyone can call it. Planned fix: Milestone 4.")
-- (Add anything surprising here, including your own mistakes.)
+## Audit log (Milestone 5)
+| Test | Expected | Result | Fixed? |
+|---|---|---|---|
+| Failed login appears in GET /audit | Entry with success = false | (write what happened) | |
+| Successful login appears | Entry with success = true | (write what happened) | |
+| Upload and download appear | Entries with username and file_id | (write what happened) | |
+| Researcher's denied upload appears | Entry "access_denied" | (write what happened) | |
+| Researcher calls GET /audit | 403 | (write what happened) | |
+| Try DELETE or UPDATE on audit.db directly | Blocked by trigger | (write what happened) | |
+| Username containing a newline | Stored without the newline | (write what happened) | |
+
+
+## Automated tests
+- `python -m pytest`: 
+11 passed in 0.90s
+
 
 ## Open issues
 - No authentication or HTTPS yet.
